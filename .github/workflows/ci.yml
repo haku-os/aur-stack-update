@@ -1,0 +1,26 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar dependencias
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck curl jq util-linux
+      - name: Verificar sintaxis, pruebas e instalación
+        run: |
+          chmod +x rf-stack-update tests/*.sh
+          make check
+          make test
+          stage="$(mktemp -d)"
+          make DESTDIR="$stage" PREFIX=/usr install
+          test -x "$stage/usr/bin/rf-stack-update"
+          test -f "$stage/usr/lib/systemd/user/rf-stack-update.service"
+          test -f "$stage/usr/lib/systemd/user/rf-stack-update.timer"
+          rm -rf "$stage"
