@@ -27,7 +27,30 @@ check "rf-stack-update sin rutas /home/<user>" \
 check "cabecera documenta pine, mira, imbue-studio e infinitary" \
   grep -Fq 'pine, mira, imbue-studio, infinitary   haku-subq-setup/bin/update-*.sh' "$STACK"
 check "--help cubre atomic y haku-keys" \
-  grep -Fq "sed -n '2,15p'" "$STACK"
+  grep -Fq "sed -n '2,16p'" "$STACK"
+check "no instala grok-cli por pacman" \
+  [ -z "$(grep -E 'upgrade_pkg grok-cli|ensure_pkg grok-cli' "$STACK" || true)" ]
+check "no declara monocode-git" \
+  [ -z "$(grep -F 'monocode-git' "$STACK" "$AGENTS_DOC" || true)" ]
+check "no menciona claude" \
+  [ -z "$(grep -iF 'claude' "$STACK" "$SERVICE" "$AGENTS_DOC" || true)" ]
+check "no menciona takt" \
+  [ -z "$(grep -iF 'takt' "$STACK" "$SERVICE" "$AGENTS_DOC" || true)" ]
+check "ensure_pkg monocode-bin dentro del bloque pacman" \
+  awk '
+    /if refresh_pacman; then/ { in_block = 1 }
+    in_block && /ensure_pkg monocode-bin/ { found = 1 }
+    in_block && /^  fi$/ { exit }
+    END { exit found ? 0 : 1 }
+  ' "$STACK"
+check "actualiza grok unificado con grok update" grep -Fq 'grok update' "$STACK"
+check "upgrade_grok_unified fuera del bloque pacman" \
+  awk '
+    /upgrade_grok_unified/ { found = 1 }
+    /if refresh_pacman; then/ { in_pacman = 1 }
+    in_pacman && /upgrade_grok_unified/ { found = 0 }
+    END { exit found ? 0 : 1 }
+  ' "$STACK"
 check "no toca haku-keys" grep -Fq 'No toca ~/.config/haku-keys/' "$STACK"
 check "upgrade_subq_script pine fuera de pacman" \
   awk '
@@ -518,6 +541,174 @@ check "dsh-desktop fail: sin updated" [ "${#updated[@]}" -eq 0 ]
 check "dsh-desktop fail: no ejecuta pacman -U" [ ! -s "$PACMAN_U_LOG" ]
 check "dsh-desktop fail: versión instalada intacta" \
   [ "$(cat "$PACMAN_VER_DIR/dsh-desktop-linux")" = "0.3.0rc3-1" ]
+
+# --- grok unificado ----------------------------------------------------------
+GROK_HOME="$TMPDIR_TEST/grokhome"
+mkdir -p "$GROK_HOME/.grok/bin" "$GROK_HOME/.local/bin"
+GROK_VER_FILE="$TMPDIR_TEST/grok.ver"
+printf '0.1.0\n' > "$GROK_VER_FILE"
+cat > "$GROK_HOME/.grok/bin/agent-host" << EOF
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${1:-}" == "--version" ]]; then
+  echo "grok \$(cat "$GROK_VER_FILE")"
+  exit 0
+fi
+if [[ "\${1:-}" == "update" ]]; then
+  printf '0.2.0\n' > "$GROK_VER_FILE"
+  exit 0
+fi
+exit 1
+EOF
+chmod +x "$GROK_HOME/.grok/bin/agent-host"
+ln -sfn agent-host "$GROK_HOME/.grok/bin/grok"
+ln -sfn "$GROK_HOME/.grok/bin/grok" "$GROK_HOME/.local/bin/grok"
+
+run_grok_to() {
+  local dest=$1
+  updated=()
+  failed=()
+  HOME="$GROK_HOME" upgrade_grok_unified >"$dest" 2>&1
+}
+
+run_grok_to "$TMPDIR_TEST/out-grok-up"
+check "grok update: 0.1.0 → 0.2.0" \
+  grep -qE 'grok[[:space:]]+0\.1\.0 → 0\.2\.0' "$TMPDIR_TEST/out-grok-up"
+check "grok update: anota updated" [ "${#updated[@]}" -eq 1 ]
+check "grok update: sin failed" [ "${#failed[@]}" -eq 0 ]
+
+run_grok_to "$TMPDIR_TEST/out-grok-same"
+check "grok same: 0.2.0" grep -qE 'grok[[:space:]]+0\.2\.0$' "$TMPDIR_TEST/out-grok-same"
+check "grok same: sin updated" [ "${#updated[@]}" -eq 0 ]
+
+cat > "$GROK_HOME/.grok/bin/agent-host" << EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "--version" ]]; then
+  echo "grok 0.2.0"
+  exit 0
+fi
+exit 3
+EOF
+chmod +x "$GROK_HOME/.grok/bin/agent-host"
+run_grok_to "$TMPDIR_TEST/out-grok-fail"
+check "grok fail: note_fail" grep -q 'FALLÓ: grok update salió distinto de 0' "$TMPDIR_TEST/out-grok-fail"
+check "grok fail: failed=grok" [ "${failed[*]:-}" = grok ]
+
+rm -rf "$GROK_HOME/.grok" "$GROK_HOME/.local"
+updated=()
+failed=()
+HOME="$GROK_HOME" upgrade_grok_unified >"$TMPDIR_TEST/out-grok-skip" 2>&1
+check "grok skip: no instalado" grep -qE 'grok[[:space:]]+no instalado' "$TMPDIR_TEST/out-grok-skip"
+
+# --- ensure_pkg: pacman repo vs AUR ------------------------------------------
+# shellcheck disable=SC2034
+sudo_cmd=()
+export PACMAN_VER_DIR="$TMPDIR_TEST/pacman-q"
+mkdir -p "$PACMAN_VER_DIR"
+export YAY_LOG="$TMPDIR_TEST/yay.log"
+export PACMAN_S_LOG="$TMPDIR_TEST/pacman-s.log"
+: > "$YAY_LOG"
+: > "$PACMAN_S_LOG"
+
+cat >"$MOCK_BIN/pacman" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  -Q)
+    pkg="${2:-}"
+    file="${PACMAN_VER_DIR:-/nonexistent}/$pkg"
+    if [[ -f "$file" ]]; then
+      printf '%s %s\n' "$pkg" "$(cat "$file")"
+      exit 0
+    fi
+    exit 1
+    ;;
+  -Si)
+    pkg="${2:-}"
+    if [[ -f "${PACMAN_SI_DIR:-/nonexistent}/$pkg" ]]; then
+      printf 'Version         : %s\n' "$(cat "${PACMAN_SI_DIR}/$pkg")"
+      exit 0
+    fi
+    exit 1
+    ;;
+  -S)
+    printf '%s\n' "$*" >> "${PACMAN_S_LOG:-/dev/null}"
+    pkg=""
+    for arg in "$@"; do
+      case "$arg" in
+        -*) ;;
+        *) pkg="$arg" ;;
+      esac
+    done
+    mkdir -p "${PACMAN_VER_DIR:-/nonexistent}"
+    printf '1.0-1\n' > "${PACMAN_VER_DIR}/$pkg"
+    exit 0
+    ;;
+esac
+echo "pacman mock: $*" >&2
+exit 99
+STUB
+chmod +x "$MOCK_BIN/pacman"
+
+cat >"$MOCK_BIN/yay" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${YAY_LOG:-/dev/null}"
+pkg=""
+for arg in "$@"; do
+  case "$arg" in
+    -*) ;;
+    *) pkg="$arg" ;;
+  esac
+done
+mkdir -p "${PACMAN_VER_DIR:-/nonexistent}"
+printf '0.16.0-1\n' > "${PACMAN_VER_DIR}/${pkg}"
+exit 0
+STUB
+chmod +x "$MOCK_BIN/yay"
+
+run_ensure_to() {
+  local dest=$1 pkg=$2
+  updated=()
+  failed=()
+  : > "$YAY_LOG"
+  : > "$PACMAN_S_LOG"
+  ensure_pkg "$pkg" >"$dest" 2>&1
+}
+
+export PACMAN_SI_DIR="$TMPDIR_TEST/pacman-si"
+mkdir -p "$PACMAN_SI_DIR"
+rm -f "$PACMAN_VER_DIR/cursor-bin" "$PACMAN_VER_DIR/monocode-bin"
+printf '1.2.3-1\n' > "$PACMAN_SI_DIR/cursor-bin"
+
+run_ensure_to "$TMPDIR_TEST/out-ensure-pacman" cursor-bin
+check "ensure_pkg repo: instala con pacman -S" grep -q -- '-S --noconfirm --needed cursor-bin' "$PACMAN_S_LOG"
+check "ensure_pkg repo: no llama a yay" [ ! -s "$YAY_LOG" ]
+check "ensure_pkg repo: ausente → 1.0-1" \
+  grep -qE 'cursor-bin[[:space:]]+ausente → 1\.0-1' "$TMPDIR_TEST/out-ensure-pacman"
+check "ensure_pkg repo: anota updated" [ "${#updated[@]}" -eq 1 ]
+check "ensure_pkg repo: sin failed" [ "${#failed[@]}" -eq 0 ]
+
+run_ensure_to "$TMPDIR_TEST/out-ensure-aur" monocode-bin
+check "ensure_pkg AUR: instala con yay -S" grep -q -- '-S --noconfirm --needed' "$YAY_LOG"
+check "ensure_pkg AUR: pide monocode-bin" grep -q 'monocode-bin' "$YAY_LOG"
+check "ensure_pkg AUR: no llama a pacman -S" [ ! -s "$PACMAN_S_LOG" ]
+check "ensure_pkg AUR: ausente → 0.16.0-1" \
+  grep -qE 'monocode-bin[[:space:]]+ausente → 0\.16\.0-1' "$TMPDIR_TEST/out-ensure-aur"
+check "ensure_pkg AUR: anota updated" [ "${#updated[@]}" -eq 1 ]
+check "ensure_pkg AUR: sin failed" [ "${#failed[@]}" -eq 0 ]
+
+rm -f "$MOCK_BIN/yay"
+NO_YAY_PATH=""
+IFS=:
+for dir in $PATH; do
+  [[ -n "$dir" && -x "$dir/yay" ]] && continue
+  NO_YAY_PATH="${NO_YAY_PATH:+$NO_YAY_PATH:}$dir"
+done
+unset IFS
+PATH="$NO_YAY_PATH" run_ensure_to "$TMPDIR_TEST/out-ensure-no-yay" monocode-bin
+check "ensure_pkg AUR sin yay: note_fail" \
+  grep -q 'FALLÓ: no está en los repos y yay no está' "$TMPDIR_TEST/out-ensure-no-yay"
+check "ensure_pkg AUR sin yay: failed=monocode-bin" \
+  [ "${failed[*]:-}" = monocode-bin ]
 
 printf '\n%d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 [[ "$FAIL_COUNT" -eq 0 ]]

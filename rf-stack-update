@@ -2,21 +2,22 @@
 # Trae lo último del stack de agentes y lo notifica si algo cambió.
 #   agy            mise: antigravity-cli
 #   opencode       mise; lo instala si falta
-#   claude         mise: claude o claude-code (solo si ya está)
-#   cursor-bin, antigravity, grok-bot, zcode, monocode-git   pacman
+#   cursor-bin, antigravity, grok-bot, zcode                 pacman
+#   monocode-bin                            pacman si está en un repo, si no AUR
 #   t3code-bin, hermes-agent-bin                             pacman (si ya están)
 #   dsh-desktop-linux      GitHub Releases (pacman -U; si ya está)
 #   rf-omaview                                          pacman ([omarchy-personal])
 #   antigravity-ide                     pacman si está en un repo, si no AUR
 #   pine, mira, imbue-studio, infinitary   haku-subq-setup/bin/update-*.sh
 #   dsh            npm -g @deepseek-ai/dsh (si ya está en ~/.npm-global)
+#   grok           canal unificado (~/.local/bin/grok); grok update
 #   atomic         omitido: sin updater sin keys (make atomic)
 # Uso: rf-stack-update
 # El timer de usuario lo corre cada hora. No toca ~/.config/haku-keys/. Sin cambios y sin fallos, no notifica.
 set -euo pipefail
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-  sed -n '2,15p' "$0"
+  sed -n '2,16p' "$0"
   exit 0
 fi
 
@@ -94,23 +95,29 @@ ensure_mise() {
   upgrade_mise "$tool" "$label"
 }
 
-# Claude Code en mise puede llamarse claude o claude-code. Solo si ya está.
-upgrade_claude() {
-  local tool=""
-  if ! command -v mise >/dev/null 2>&1; then
-    note_skip claude "no instalado"
+# Canal unificado de Grok Build (no el grok-cli de omarchy).
+upgrade_grok_unified() {
+  local grok_bin="" before after
+  if [[ -x "${HOME}/.local/bin/grok" ]]; then
+    grok_bin="${HOME}/.local/bin/grok"
+  elif [[ -x "${HOME}/.grok/bin/agent-host" ]]; then
+    grok_bin="${HOME}/.grok/bin/agent-host"
+  fi
+  if [[ -z "$grok_bin" || ! -x "${HOME}/.grok/bin/agent-host" ]]; then
+    note_skip grok "no instalado"
     return 0
   fi
-  if [[ -n "$(mise current claude 2>/dev/null || true)" ]]; then
-    tool=claude
-  elif [[ -n "$(mise current claude-code 2>/dev/null || true)" ]]; then
-    tool=claude-code
-  fi
-  if [[ -z "$tool" ]]; then
-    note_skip claude "no instalado"
+  before="$("$grok_bin" --version 2>/dev/null | awk '{print $2; exit}' || true)"
+  if ! "$grok_bin" update; then
+    note_fail grok "grok update salió distinto de 0"
     return 0
   fi
-  upgrade_mise "$tool" claude
+  after="$("$grok_bin" --version 2>/dev/null | awk '{print $2; exit}' || true)"
+  if [[ -n "$after" && "$after" != "$before" ]]; then
+    note_update grok "${before:-ausente}" "$after"
+  else
+    note_same grok "${after:-${before:-ok}}"
+  fi
 }
 
 ensure_pkg() {
@@ -119,15 +126,32 @@ ensure_pkg() {
     upgrade_pkg "$pkg"
     return 0
   fi
-  if "${sudo_cmd[@]}" pacman -S --noconfirm --needed "$pkg"; then
+  if pacman -Si "$pkg" >/dev/null 2>&1; then
+    if "${sudo_cmd[@]}" pacman -S --noconfirm --needed "$pkg"; then
+      after="$(pkg_ver "$pkg")"
+      if [[ -n "$after" ]]; then
+        note_update "$pkg" "ausente" "$after"
+      else
+        note_fail "$pkg" "pacman -S no lo dejó instalado"
+      fi
+    else
+      note_fail "$pkg" "pacman -S falló"
+    fi
+    return 0
+  fi
+  if ! command -v yay >/dev/null 2>&1; then
+    note_fail "$pkg" "no está en los repos y yay no está"
+    return 0
+  fi
+  if yay -S --noconfirm --needed --answerclean None --answerdiff None --answeredit None "$pkg"; then
     after="$(pkg_ver "$pkg")"
     if [[ -n "$after" ]]; then
       note_update "$pkg" "ausente" "$after"
     else
-      note_fail "$pkg" "pacman -S no lo dejó instalado"
+      note_fail "$pkg" "yay -S no lo dejó instalado"
     fi
   else
-    note_fail "$pkg" "pacman -S falló"
+    note_fail "$pkg" "yay -S falló"
   fi
 }
 
@@ -622,7 +646,6 @@ rf_stack_update_main() {
 
   upgrade_mise antigravity-cli agy
   ensure_mise opencode opencode
-  upgrade_claude
   upgrade_subq_script pine update-pine.sh pine_ver
   upgrade_subq_script mira update-mira.sh mira_ver
   upgrade_subq_script imbue-studio update-imbue-studio.sh imbue_studio_ver
@@ -631,6 +654,7 @@ rf_stack_update_main() {
     --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs
   skip_atomic
   upgrade_dsh_desktop
+  upgrade_grok_unified
 
   if refresh_pacman; then
     upgrade_pkg cursor-bin
@@ -640,7 +664,7 @@ rf_stack_update_main() {
     upgrade_pkg t3code-bin
     upgrade_pkg hermes-agent-bin
     upgrade_pkg antigravity-ide
-    ensure_pkg monocode-git
+    ensure_pkg monocode-bin
     upgrade_pkg rf-omaview
   fi
 
