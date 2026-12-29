@@ -9,7 +9,7 @@ ConditionPathExists=/usr/bin/rf-stack-update
 Type=oneshot
 Nice=10
 TimeoutStartSec=60min
-# mise (agy/opencode/claude) vive en los shims. Los update-*.sh de
+# mise (agy/opencode) vive en los shims. Los update-*.sh de
 # haku-subq-setup se resuelven por ruta absoluta (RF_SUBQ_SETUP_DIR,
 # /z-home-repos/.../master, /z/haku-subq-setup, /zt/subq-setup) y, sin TTY,
 # corren con sudo -n. /usr/bin cubre sudo, curl, npm y pacman. No se toca
