@@ -22,4 +22,4 @@ make test
 
 ## Herramientas gestionadas
 
-Incluye `agy`, `opencode`, `claude`, `cursor-bin`, `antigravity`, `grok-bot`, `zcode`, `monocode-git`, `t3code-bin`, `hermes-agent-bin`, `dsh-desktop-linux`, `rf-omaview`, `antigravity-ide`, `haku-subq-setup` (`pine`, `mira`, `takt`, `imbue-studio`, `infinitary`) y `dsh` (`@deepseek-ai/dsh`).
+Incluye `agy`, `opencode`, `claude`, `cursor-bin`, `antigravity`, `grok-bot`, `zcode`, `monocode-git`, `t3code-bin`, `hermes-agent-bin`, `dsh-desktop-linux`, `rf-omaview`, `antigravity-ide`, `haku-subq-setup` (`pine`, `mira`, `imbue-studio`, `infinitary`) y `dsh` (`@deepseek-ai/dsh`).
