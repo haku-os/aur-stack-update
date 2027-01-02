@@ -8,7 +8,7 @@
 #   dsh-desktop-linux      GitHub Releases (pacman -U; si ya está)
 #   rf-omaview                                          pacman ([omarchy-personal])
 #   antigravity-ide                     pacman si está en un repo, si no AUR
-#   pine, mira, imbue-studio, infinitary   haku-subq-setup/bin/update-*.sh
+#   pine, mira, imbue-studio, cloudroom, infinitary   haku-subq-setup/bin/update-*.sh
 #   dsh            npm -g @deepseek-ai/dsh (si ya está en ~/.npm-global)
 #   grok           canal unificado (~/.local/bin/grok); grok update
 #   atomic         omitido: sin updater sin keys (make atomic)
@@ -363,6 +363,22 @@ imbue_studio_ver() {
   fi
 }
 
+cloudroom_ver() {
+  local link target base
+  link="${RF_CLOUDROOM_APPIMAGE_LINK:-/z/appimages/cloudroom/Cloudroom.AppImage}"
+  if [[ -L "$link" || -e "$link" ]]; then
+    if [[ -L "$link" ]]; then
+      target="$(readlink "$link" 2>/dev/null || true)"
+    else
+      target="$link"
+    fi
+    base="$(basename "${target:-$link}")"
+    if [[ "$base" =~ ^Cloudroom-v([0-9]+)-x86_64\.AppImage$ ]]; then
+      printf '%s\n' "${BASH_REMATCH[1]}"
+    fi
+  fi
+}
+
 infinitary_ver() {
   local v
   v="$(pkg_ver infinitary-bin)"
@@ -649,6 +665,7 @@ rf_stack_update_main() {
   upgrade_subq_script pine update-pine.sh pine_ver
   upgrade_subq_script mira update-mira.sh mira_ver
   upgrade_subq_script imbue-studio update-imbue-studio.sh imbue_studio_ver
+  upgrade_subq_script cloudroom update-cloudroom.sh cloudroom_ver
   upgrade_subq_script infinitary update-infinitary.sh infinitary_ver
   upgrade_npm_global "@deepseek-ai/dsh" dsh \
     --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs
