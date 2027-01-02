@@ -24,8 +24,8 @@ if command -v shellcheck >/dev/null 2>&1; then
 fi
 check "rf-stack-update sin rutas /home/<user>" \
   [ -z "$(grep -F '/home/' "$STACK" 2>/dev/null || true)" ]
-check "cabecera documenta pine, mira, imbue-studio e infinitary" \
-  grep -Fq 'pine, mira, imbue-studio, infinitary   haku-subq-setup/bin/update-*.sh' "$STACK"
+check "cabecera documenta pine, mira, imbue-studio, cloudroom e infinitary" \
+  grep -Fq 'pine, mira, imbue-studio, cloudroom, infinitary   haku-subq-setup/bin/update-*.sh' "$STACK"
 check "--help cubre atomic y haku-keys" \
   grep -Fq "sed -n '2,16p'" "$STACK"
 check "no instala grok-cli por pacman" \
@@ -83,7 +83,7 @@ check "atomic se omite sin keys" grep -Fq 'sin updater sin keys; usar make atomi
 check "servicio conserva /usr/bin en PATH" \
   grep -Eq '^Environment=PATH=.*:/usr/bin:/bin$' "$SERVICE"
 check "AGENTS.md documenta el stack haku-subq-setup" \
-  grep -Fq '`pine`, `mira`, `imbue-studio`, `infinitary`' "$AGENTS_DOC"
+  grep -Fq '`pine`, `mira`, `imbue-studio`, `cloudroom`, `infinitary`' "$AGENTS_DOC"
 
 source "$STACK"
 
@@ -227,6 +227,52 @@ STUB
 run_subq_to "$TMPDIR_TEST/out-fail-imbue" imbue-studio update-imbue-studio.sh imbue_studio_ver
 check "imbue-studio fail: note_fail" \
   grep -q 'FALLÓ: update-imbue-studio.sh salió distinto de 0' "$TMPDIR_TEST/out-fail-imbue"
+
+# --- cloudroom (AppImage) ----------------------------------------------------
+CLOUDROOM_DIR="$TMPDIR_TEST/appimages/cloudroom"
+mkdir -p "$CLOUDROOM_DIR"
+export RF_CLOUDROOM_APPIMAGE_LINK="$CLOUDROOM_DIR/Cloudroom.AppImage"
+
+point_cloudroom() {
+  ln -sfn "Cloudroom-v$1-x86_64.AppImage" "$RF_CLOUDROOM_APPIMAGE_LINK"
+}
+
+rm_updater update-cloudroom.sh
+point_cloudroom "231"
+run_subq_to "$TMPDIR_TEST/out-skip-cloudroom" cloudroom update-cloudroom.sh cloudroom_ver
+check "cloudroom skip: script ausente" grep -q 'update-cloudroom.sh no encontrado' "$TMPDIR_TEST/out-skip-cloudroom"
+check "cloudroom skip: sin failed" [ "${#failed[@]}" -eq 0 ]
+
+write_updater update-cloudroom.sh <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+ln -sfn "Cloudroom-v232-x86_64.AppImage" "$RF_CLOUDROOM_APPIMAGE_LINK"
+STUB
+point_cloudroom "231"
+run_subq_to "$TMPDIR_TEST/out-up-cloudroom" cloudroom update-cloudroom.sh cloudroom_ver
+check "cloudroom update: enlace 232" \
+  [ "$(readlink "$RF_CLOUDROOM_APPIMAGE_LINK")" = "Cloudroom-v232-x86_64.AppImage" ]
+check "cloudroom update: note_update" \
+  grep -qE 'cloudroom[[:space:]]+231 → 232' "$TMPDIR_TEST/out-up-cloudroom"
+check "cloudroom update: anota updated" [ "${#updated[@]}" -eq 1 ]
+
+write_updater update-cloudroom.sh <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+point_cloudroom "232"
+run_subq_to "$TMPDIR_TEST/out-same-cloudroom" cloudroom update-cloudroom.sh cloudroom_ver
+check "cloudroom same: note_same" \
+  grep -qE 'cloudroom[[:space:]]+232$' "$TMPDIR_TEST/out-same-cloudroom"
+check "cloudroom same: sin updated" [ "${#updated[@]}" -eq 0 ]
+
+write_updater update-cloudroom.sh <<'STUB'
+#!/usr/bin/env bash
+exit 2
+STUB
+run_subq_to "$TMPDIR_TEST/out-fail-cloudroom" cloudroom update-cloudroom.sh cloudroom_ver
+check "cloudroom fail: note_fail" \
+  grep -q 'FALLÓ: update-cloudroom.sh salió distinto de 0' "$TMPDIR_TEST/out-fail-cloudroom"
 
 # --- infinitary (pacman -Q) --------------------------------------------------
 cat >"$MOCK_BIN/pacman" <<'STUB'
